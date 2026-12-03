@@ -7,6 +7,10 @@ endif
 
 # see also openblt/board.mk STATUS_LED
 DDEFS += -DLED_CRITICAL_ERROR_BRAIN_PIN=Gpio::E3
+# This fork: a blank or discarded config comes up as Kurt's M20 tune instead of empty MINIMAL_PINS
+ifeq ($(VAR_DEF_ENGINE_TYPE),)
+  VAR_DEF_ENGINE_TYPE = -DDEFAULT_ENGINE_TYPE=BMW_M20_KURT
+endif
 DDEFS += $(VAR_DEF_ENGINE_TYPE)
 
 DDEFS += -DEFI_MAIN_RELAY_CONTROL=TRUE

@@ -106,6 +106,8 @@ constexpr inline const char* getCommand_x14_e(command_x14_e value) {
 }
 constexpr inline const char* getEngine_type_e(engine_type_e value) {
 	switch (value) {
+		case engine_type_e::BMW_M20_KURT:
+			return "BMW_M20_KURT";
 		case engine_type_e::BMW_M73_M:
 			return "BMW_M73_M";
 		case engine_type_e::BMW_M73_MRE:
@@ -170,8 +172,6 @@ constexpr inline const char* getEngine_type_e(engine_type_e value) {
 			return "ET_UNUSED_8";
 		case engine_type_e::ET_UNUSED_91:
 			return "ET_UNUSED_91";
-		case engine_type_e::ET_UNUSED_92:
-			return "ET_UNUSED_92";
 		case engine_type_e::ET_UNUSED_93:
 			return "ET_UNUSED_93";
 		case engine_type_e::ET_UNUSED_97:

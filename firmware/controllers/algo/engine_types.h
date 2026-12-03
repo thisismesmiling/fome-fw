@@ -157,7 +157,7 @@ enum class engine_type_e : uint32_t {
 
 	PROTEUS_HONDA_K = 90,
 
-	ET_UNUSED_92 = 92,
+	BMW_M20_KURT = 92,
 
 	ET_UNUSED_93 = 93,
 

@@ -306,7 +306,11 @@ void readFromFlash() {
 			efiPrintf(
 					"Resetting due to version mismatch but preserving engine type [%d]",
 					(int)engineConfiguration->engineType);
-			resetConfigurationExt(engineConfiguration->engineType);
+			if (engineConfiguration->engineType == engine_type_e::MINIMAL_PINS) {
+				resetConfigurationExt(engine_type_e::DEFAULT_ENGINE_TYPE);
+			} else {
+				resetConfigurationExt(engineConfiguration->engineType);
+			}
 			break;
 		case FlashState::Ok:
 			// At this point we know that CRC and version number is what we expect. Safe to assume it's a valid

@@ -57,6 +57,7 @@
 #include "mercedes.h"
 
 #include "gm_ls_4.h"
+#include "bmw_m20_kurt.h"
 #include "test_engine.h"
 #include "sachs.h"
 #include "vw.h"
@@ -669,6 +670,9 @@ void resetConfigurationExt(configuration_callback_t boardCallback, engine_type_e
 			break;
 		case engine_type_e::PROTEUS_GM_LS_4:
 			setProteusGmLs4();
+			break;
+		case engine_type_e::BMW_M20_KURT:
+			setBmwM20Kurt();
 			break;
 		case engine_type_e::PROTEUS_VW_B6:
 			setProteusVwPassatB6();
