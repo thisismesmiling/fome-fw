@@ -19,7 +19,8 @@ or
  -
 
 ### Fixed
- - 
+ - DFCO "After cut timing ramp-in time" setting is now honored (was fixed at 0.5 s) (backport)
+ - Software knock could halt the ECU if a spark fired while the knock ADC was finishing a conversion (backport)
 
 ### Removed
  - 
