@@ -186,7 +186,6 @@ def main():
 	ap.add_argument("--msq", required=True)
 	ap.add_argument("--ini", required=True)
 	ap.add_argument("--out", required=True)
-	ap.add_argument("--func", default="setBmwM20Kurt")
 	ap.add_argument("--allow-missing", action="store_true")
 	ap.add_argument("--override", action="append", default=[], help="name=value applied on top of the MSQ")
 	args = ap.parse_args()
@@ -261,51 +260,24 @@ def main():
  * Source tune: {args.msq.split('/')[-1]}
  * Encoded against: {args.ini.split('/')[-1]}
  * Constants applied: {applied}; fields left at firmware defaults: {len(not_in_msq)}
+ *
+ * Included by bmw_m20_kurt.cpp, which applies it.
  */
 
-#include "pch.h"
-
-#include "bmw_m20_kurt.h"
-
-// Byte layout of persistent_config_s that this preset was encoded against
+// Byte layout of persistent_config_s that this data was encoded against
 static_assert(sizeof(persistent_config_s) == {page_size}, "config layout changed: regenerate the preset from the MSQ");
 
 static const uint8_t presetData[] = {{
 {hexrows(blob)}
 }};
 
-struct PresetRun {{
-	uint16_t offset;
-	uint16_t length;
-	uint16_t dataIndex;
-}};
-
 static const PresetRun presetRuns[] = {{
 {chr(10).join(f"	{{{o}, {l}, {d}}}," for o, l, d in runs)}
-}};
-
-struct PresetPartial {{
-	uint16_t offset;
-	uint8_t mask;
-	uint8_t value;
 }};
 
 static const PresetPartial presetPartials[] = {{
 {chr(10).join(f"	{{{o}, 0x{m:02x}, 0x{v:02x}}}," for o, m, v in partials)}
 }};
-
-void {args.func}() {{
-	auto base = reinterpret_cast<uint8_t*>(config);
-
-	for (const auto& r : presetRuns) {{
-		memcpy(base + r.offset, presetData + r.dataIndex, r.length);
-	}}
-
-	// Bit fields share bytes with neighbours: only touch the bits the tune sets
-	for (const auto& p : presetPartials) {{
-		base[p.offset] = (base[p.offset] & ~p.mask) | p.value;
-	}}
-}}
 """
 	open(args.out, "w").write(src)
 

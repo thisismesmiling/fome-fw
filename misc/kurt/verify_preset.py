@@ -17,6 +17,26 @@ sys.path.insert(0, os.path.dirname(__file__))
 from msq_to_preset import parse_ini, msq_constants, TYPES, SKIP  # noqa: E402
 
 
+def image_from_inc(path, page_size):
+	import re
+	src = open(path).read()
+	data_txt = src[src.index("presetData[] = {"):]
+	data_txt = data_txt[: data_txt.index("};")]
+	data = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", data_txt))
+	img = bytearray(page_size)
+	runs_txt = src[src.index("presetRuns[] = {"):]
+	runs_txt = runs_txt[: runs_txt.index("};")]
+	for o, l, d in re.findall(r"\{(\d+), (\d+), (\d+)\}", runs_txt):
+		o, l, d = int(o), int(l), int(d)
+		img[o:o + l] = data[d:d + l]
+	parts_txt = src[src.index("presetPartials[] = {"):]
+	parts_txt = parts_txt[: parts_txt.index("};")]
+	for o, m, v in re.findall(r"\{(\d+), 0x([0-9a-f]{2}), 0x([0-9a-f]{2})\}", parts_txt):
+		o, m, v = int(o), int(m, 16), int(v, 16)
+		img[o] = (img[o] & ~m) | v
+	return bytes(img)
+
+
 def decode_number(f, raw):
 	fmt, _ = TYPES[f["type"]]
 	v = struct.unpack(fmt, raw)[0]
@@ -33,7 +53,8 @@ def main():
 	ap = argparse.ArgumentParser()
 	ap.add_argument("--msq", required=True)
 	ap.add_argument("--ini", required=True)
-	ap.add_argument("--image", required=True)
+	ap.add_argument("--image", help="raw config image dumped from the firmware")
+	ap.add_argument("--inc", help="generated preset .inc: apply its runs/partials to a blank image")
 	ap.add_argument("--override", action="append", default=[])
 	args = ap.parse_args()
 
@@ -42,7 +63,7 @@ def main():
 		k, v = o.split("=", 1)
 		consts[k] = v
 	fields, page_size = parse_ini(args.ini, settings)
-	img = open(args.image, "rb").read()
+	img = open(args.image, "rb").read() if args.image else image_from_inc(args.inc, page_size)
 	assert len(img) == page_size, f"image is {len(img)} bytes, ini page is {page_size}"
 
 	checked, bad = 0, []
