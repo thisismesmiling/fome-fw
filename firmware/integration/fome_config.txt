@@ -927,7 +927,7 @@ bit skippedWheelOnCam,"On camshaft","On crankshaft";Where is your primary skippe
 	bit alwaysResetPidLeavingIdle
 	bit canBroadcastEgt;Disable to skip cam data frame (base + 9) if you have no EGT sensing.
 	bit canBroadcastCams;Disable to skip cam data frame (base + 8) if you have no VVT.
-	bit unused1200b14
+	bit knockUseAdaptiveDetector;Use the adaptive knock detector to decide knock retard. When off, the adaptive detector only logs and the threshold curve decides.
 bit useFixedBaroCorrFromMap
 bit useSeparateAdvanceForCranking,"Table","Fixed (auto taper)";In Constant mode, timing is automatically tapered to running as RPM increases.\nIn Table mode, the "Cranking ignition advance" table is used directly.
 bit useAdvanceCorrectionsForCranking;This enables the various ignition corrections during cranking (IAT, CLT, FSIO and PID idle).\nYou probably don't need this.
@@ -1123,6 +1123,10 @@ tle8888_mode_e tle8888mode;
 	ThermistorConf auxTempSensor1
 	ThermistorConf auxTempSensor2
 	int16_t knockSamplingDuration;;"Deg", 1, 0, 0, 720, 0
+	int16_t knockAdaptiveWindowStart;Adaptive knock detector: start of its listening window, in degrees after TDC of the firing cylinder. Knock happens after peak pressure, typically 10-60 deg ATDC.;"deg ATDC", 1, 0, -30, 90, 0
+	uint8_t knockAdaptiveWindowDuration;Adaptive knock detector: length of its listening window. 0 disables the adaptive detector.;"deg", 1, 0, 0, 90, 0
+	uint8_t autoscale knockAdaptiveMargin;Adaptive knock detector: how far above each cylinder's own learned background an event must be to count as knock.;"dB", 0.1, 0, 0, 25, 1
+	uint8_t autoscale knockAdaptiveLearnRate;Adaptive knock detector: how quickly each cylinder's background level follows non-knocking events, as a fraction of the difference per event.;"%", 0.1, 0, 0, 25, 1
 	int16_t etbFreq;;"Hz", 1, 0, 0, @@ETB_HW_MAX_FREQUENCY@@, 0
 	pid_s etbWastegatePid;
 

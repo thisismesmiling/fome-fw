@@ -18,6 +18,12 @@ static Biquad knockFilter;
 static bool knockNeedsProcess = false;
 static size_t sampleCount = 0;
 
+// Sample ranges for the two detectors within one capture. The threshold-curve detector uses
+// [0, legacySampleCount); the adaptive one uses [adaptiveStartSample, adaptiveEndSample), empty if off.
+static size_t legacySampleCount = 0;
+static size_t adaptiveStartSample = 0;
+static size_t adaptiveEndSample = 0;
+
 chibios_rt::BinarySemaphore knockSem(/* taken =*/true);
 
 static NamedOutputPin knockSnifferPin("knock window", "kn");
@@ -33,7 +39,7 @@ void onKnockSamplingComplete() {
 	chSysUnlockFromISR();
 }
 
-void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t channelIdx) {
+void onStartKnockSampling(uint8_t cylinderNumber, const KnockSampleWindows& windows, uint8_t channelIdx) {
 	if (!engineConfiguration->enableSoftwareKnock) {
 		return;
 	}
@@ -50,10 +56,27 @@ void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t
 		return;
 	}
 
-	// Convert sampling time to number of samples
 	constexpr int sampleRate = KNOCK_SAMPLE_RATE;
-	sampleCount =
-			0xFFFFFFFE & static_cast<size_t>(clampF(100, samplingSeconds * sampleRate, efi::size(knockSampleBuffer)));
+	constexpr size_t bufferSize = efi::size(knockSampleBuffer);
+
+	// Convert sampling time to number of samples - unchanged from before the adaptive detector existed
+	size_t legacyCount = 0xFFFFFFFE & static_cast<size_t>(clampF(100, windows.legacySeconds * sampleRate, bufferSize));
+
+	size_t adaptiveStart = 0;
+	size_t adaptiveEnd = 0;
+	if (windows.adaptiveValid) {
+		adaptiveStart = static_cast<size_t>(windows.adaptiveStartSeconds * sampleRate);
+		adaptiveEnd = static_cast<size_t>(std::min<float>(windows.adaptiveEndSeconds * sampleRate, bufferSize));
+
+		// Too little of the window fits in the buffer (very low RPM): skip the adaptive measurement
+		if (adaptiveEnd < adaptiveStart + 32) {
+			adaptiveStart = adaptiveEnd = 0;
+		}
+	}
+
+	// One capture covers both windows
+	size_t totalCount = std::max(legacyCount, adaptiveEnd);
+	totalCount = 0xFFFFFFFE & std::min(totalCount, bufferSize);
 
 	// Select the appropriate conversion group - it will differ depending on which sensor this cylinder should listen on
 	auto conversionGroup = getKnockConversionGroup(channelIdx);
@@ -61,8 +84,12 @@ void onStartKnockSampling(uint8_t cylinderNumber, float samplingSeconds, uint8_t
 	// Stash the current cylinder's number so we can store the result appropriately
 	currentCylinderNumber = cylinderNumber;
 	currentChannelIdx = channelIdx;
+	sampleCount = totalCount;
+	legacySampleCount = legacyCount;
+	adaptiveStartSample = adaptiveStart;
+	adaptiveEndSample = std::min(adaptiveEnd, totalCount);
 
-	adcStartConversionI(&KNOCK_ADC, conversionGroup, knockSampleBuffer, sampleCount);
+	adcStartConversionI(&KNOCK_ADC, conversionGroup, knockSampleBuffer, totalCount);
 	lastKnockSampleTime = getTimeNowNt();
 	knockSnifferPin.setHigh();
 }
@@ -111,12 +138,24 @@ void initSoftwareKnock() {
 	}
 }
 
+static float sumSquaresToDb(float sumSq, size_t count) {
+	// mean of squares (not yet root)
+	float meanSquares = sumSq / count;
+
+	// RMS
+	float db = 10 * log10(meanSquares);
+
+	// clamp to reasonable range
+	return clampF(-100, db, 100);
+}
+
 static void processLastKnockEvent() {
 	if (!knockNeedsProcess) {
 		return;
 	}
 
-	float sumSq = 0;
+	float sumSqLegacy = 0;
+	float sumSqAdaptive = 0;
 
 	float vcc = engineConfiguration->adcVcc;
 
@@ -124,18 +163,29 @@ static void processLastKnockEvent() {
 	float ratio = vcc / ADC_MAX_VALUE;
 
 	size_t localCount = sampleCount;
+	size_t localLegacyCount = legacySampleCount;
+	size_t localAdaptiveStart = adaptiveStartSample;
+	size_t localAdaptiveEnd = adaptiveEndSample;
 
 	// Prepare the steady state at vcc/2 so that there isn't a step
 	// when samples begin
 	knockFilter.cookSteadyState(vcc / 2);
 
-	// Compute the sum of squares
+	// Filter the whole capture once, then sum the squares for each detector's own range.
+	// The legacy range starts at sample 0, so its result is identical to filtering it alone.
 	for (size_t i = 0; i < localCount; i++) {
 		float volts = ratio * knockSampleBuffer[i];
 
 		float filtered = knockFilter.filter(volts);
+		float sq = filtered * filtered;
 
-		sumSq += filtered * filtered;
+		if (i < localLegacyCount) {
+			sumSqLegacy += sq;
+		}
+
+		if (i >= localAdaptiveStart && i < localAdaptiveEnd) {
+			sumSqAdaptive += sq;
+		}
 	}
 
 	// take a local copy
@@ -144,17 +194,15 @@ static void processLastKnockEvent() {
 	// We're done with inspecting the buffer, another sample can be taken
 	knockNeedsProcess = false;
 
-	// mean of squares (not yet root)
-	float meanSquares = sumSq / localCount;
+	float db = sumSquaresToDb(sumSqLegacy, localLegacyCount);
 
-	// RMS
-	float db = 10 * log10(meanSquares);
-
-	// clamp to reasonable range
-	db = clampF(-100, db, 100);
+	float adaptiveDb = NAN;
+	if (localAdaptiveEnd > localAdaptiveStart) {
+		adaptiveDb = sumSquaresToDb(sumSqAdaptive, localAdaptiveEnd - localAdaptiveStart);
+	}
 
 	engine->module<KnockController>()->onKnockSenseCompleted(
-			currentCylinderNumber, currentChannelIdx, db, lastKnockTime);
+			currentCylinderNumber, currentChannelIdx, db, lastKnockTime, adaptiveDb);
 }
 
 void KnockThread::ThreadTask() {

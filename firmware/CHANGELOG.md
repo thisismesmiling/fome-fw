@@ -16,7 +16,7 @@ or
  - 
 
 ### Added
- -
+ - Adaptive knock detector: listens in its own crank-angle window after TDC (instead of from the spark), learns each cylinder's background level and flags knock as a margin above it. Logs alongside the threshold-curve detector, and can be selected to drive knock retard. Off by default (window length 0).
 
 ### Fixed
  - DFCO "After cut timing ramp-in time" setting is now honored (was fixed at 0.5 s) (backport)

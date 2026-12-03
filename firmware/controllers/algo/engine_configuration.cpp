@@ -293,6 +293,12 @@ static void setDefaultEngineNoiseTable() {
 
 	engineConfiguration->knockSamplingDuration = 45;
 
+	// Adaptive detector: off (zero length) until the user sets a window, with usable values ready
+	engineConfiguration->knockAdaptiveWindowStart = 10;
+	engineConfiguration->knockAdaptiveWindowDuration = 0;
+	engineConfiguration->knockAdaptiveMargin = 6;
+	engineConfiguration->knockAdaptiveLearnRate = 5;
+
 	setArrayValues(config->knockBaseNoise, -20);
 }
 
