@@ -9,6 +9,13 @@ OVERRIDES=(
 	--override knockAdaptiveMargin=6
 	--override knockAdaptiveLearnRate=5
 	--override knockUseAdaptiveDetector=false
+	# Charge temperature in Alpha-N starts neutral: estimate = IAT, no rate limiting
+	--override tChargeMinRpmMinTps=1
+	--override tChargeMinRpmMaxTps=1
+	--override tChargeMaxRpmMinTps=1
+	--override tChargeMaxRpmMaxTps=1
+	--override tChargeAirIncrLimit=100
+	--override tChargeAirDecrLimit=100
 )
 # The ECU: every value must land
 python3 misc/kurt/msq_to_preset.py \

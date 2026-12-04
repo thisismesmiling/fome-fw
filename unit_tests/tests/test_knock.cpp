@@ -19,6 +19,8 @@ TEST(Knock, Retards) {
 
 	// Aggression of 10%
 	engineConfiguration->knockRetardAggression = 10;
+	// This test checks the unscaled retard formula
+	engineConfiguration->knockRetardIntensityRef = 0;
 
 	MockKnockController dut;
 	dut.onFastCallback();
@@ -52,6 +54,9 @@ TEST(Knock, Reapply) {
 
 	MockKnockController dut;
 	dut.onFastCallback();
+
+	// This test checks the unscaled retard formula
+	engineConfiguration->knockRetardIntensityRef = 0;
 
 	// Aggression of 10%
 	engineConfiguration->knockRetardAggression = 10;
@@ -137,6 +142,8 @@ TEST(Knock, WindowsAdaptiveCantStartBeforeSpark) {
 
 static void setAdaptiveConfig() {
 	engineConfiguration->knockRetardAggression = 10;
+	// These tests check detection; intensity scaling has its own tests
+	engineConfiguration->knockRetardIntensityRef = 0;
 	engineConfiguration->knockAdaptiveMargin = 6;
 	engineConfiguration->knockAdaptiveLearnRate = 5;
 }
@@ -304,4 +311,67 @@ TEST(Knock, NoAdaptiveMeasurementKeepsCurveBehavior) {
 	dut.onKnockSenseCompleted(0, 0, 30, 0);
 	EXPECT_FLOAT_EQ(dut.getKnockRetard(), 2);
 	EXPECT_EQ(dut.m_adaptiveKnockCount, 0u);
+}
+
+TEST(Knock, IntensityMultiplier) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->knockRetardIntensityRef = 3;
+	engineConfiguration->knockRetardIntensityMax = 3;
+
+	// Never below 1x
+	EXPECT_FLOAT_EQ(getKnockIntensityMultiplier(0.5f), 1);
+	EXPECT_FLOAT_EQ(getKnockIntensityMultiplier(3), 1);
+	// Proportional above the reference
+	EXPECT_FLOAT_EQ(getKnockIntensityMultiplier(6), 2);
+	EXPECT_FLOAT_EQ(getKnockIntensityMultiplier(7.5f), 2.5f);
+	// Capped
+	EXPECT_FLOAT_EQ(getKnockIntensityMultiplier(20), 3);
+
+	// Off
+	engineConfiguration->knockRetardIntensityRef = 0;
+	EXPECT_FLOAT_EQ(getKnockIntensityMultiplier(20), 1);
+}
+
+TEST(Knock, IntensityScalesCurveRetard) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->knockRetardAggression = 10;
+	engineConfiguration->knockRetardIntensityRef = 3;
+	engineConfiguration->knockRetardIntensityMax = 3;
+
+	MockKnockController dut;
+	dut.onFastCallback();
+
+	// 2 dB over the 20 dBv line: same as unscaled (10% of 20 degrees)
+	dut.onKnockSenseCompleted(0, 0, 22, 0);
+	EXPECT_FLOAT_EQ(dut.getKnockRetard(), 2);
+
+	// 6 dB over: double
+	MockKnockController dut2;
+	dut2.onFastCallback();
+	dut2.onKnockSenseCompleted(0, 0, 26, 0);
+	EXPECT_FLOAT_EQ(dut2.getKnockRetard(), 4);
+
+	// Way over: capped at 3x, and the max retard (8) still applies on top
+	MockKnockController dut3;
+	dut3.onFastCallback();
+	dut3.onKnockSenseCompleted(0, 0, 50, 0);
+	EXPECT_FLOAT_EQ(dut3.getKnockRetard(), 6);
+	dut3.onKnockSenseCompleted(0, 0, 50, 0);
+	EXPECT_FLOAT_EQ(dut3.getKnockRetard(), 8);
+}
+
+TEST(Knock, IntensityScalesAdaptiveRetard) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	setAdaptiveConfig();
+	engineConfiguration->knockUseAdaptiveDetector = true;
+	engineConfiguration->knockRetardIntensityRef = 3;
+	engineConfiguration->knockRetardIntensityMax = 3;
+
+	MockKnockController dut;
+	dut.onFastCallback();
+	warmUpAdaptive(dut, 5);
+
+	// 15 dBv against a 5 dBv background: 10 dB above, 4 dB over the 6 dB margin -> 4/3 x
+	dut.onKnockSenseCompleted(0, 0, 10, 0, 15);
+	EXPECT_NEAR(dut.getKnockRetard(), 2 * 4.0f / 3, 1e-4f);
 }

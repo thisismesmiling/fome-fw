@@ -8,6 +8,9 @@ Contents:
 - [Flashing a build](#flashing-a-build)
 - [The adaptive knock detector](#the-adaptive-knock-detector)
 - [Closed loop fuel changes](#closed-loop-fuel-changes)
+- [Fast-loop acceleration enrichment](#fast-loop-acceleration-enrichment)
+- [Knock retard intensity scaling](#knock-retard-intensity-scaling)
+- [Charge temperature in Alpha-N](#charge-temperature-in-alpha-n)
 - [The M20 preset](#the-m20-preset)
 - [Moving to a new FOME release](#moving-to-a-new-fome-release)
 - [Files](#files)
@@ -20,6 +23,9 @@ Contents:
 | Knock sampling can no longer halt the ECU | Backport (upstream fix, Nov 2026) | Removes a rare race: a spark firing while the knock ADC finished a conversion tripped a ChibiOS assertion and stopped the ECU. |
 | Adaptive knock detector | New | Runs alongside the existing detector. In this preset it only logs (shadow mode). See below. |
 | Closed loop fuel: delayed target, transient pause, ratio error | New | On. Trim stops learning from tip-ins/lifts and from target changes the sensor hasn't seen yet. See below. |
+| TPS acceleration enrichment on the fast loop | New | On. Same table scale and lookback; starts up to 50 ms sooner. |
+| Knock retard scaled by intensity | New | On. Light knock pulls the same as before, heavy knock up to 3x. |
+| Charge temperature in Alpha-N | New | On, but neutral: coefficients at 1.0 make the estimate equal IAT, so fueling is unchanged until they're lowered. |
 | `BMW_M20_KURT` engine preset | New | The whole tune from `CurrentTune.msq`, built into the firmware. See below. |
 | Default engine type is `BMW_M20_KURT` | This fork only | A blank or discarded config comes up on this tune instead of an empty `MINIMAL_PINS` one. |
 
@@ -142,13 +148,62 @@ acceleration enrichment flags, so it catches lifts as well as tip-ins regardless
 Log channels: `Fuel: Trim target used` (the delayed target the trim compared against) and
 `Fuel: Trim paused (transient)`.
 
+## Fast-loop acceleration enrichment
+
+Stock FOME feeds TPS to the acceleration enrichment every 50 ms from the slow callback, so a throttle snap can go
+unnoticed for up to 50 ms. On ITBs that's most of an engine cycle.
+
+With "Fast sampling (4 ms)" (`tpsAccelFastSampling`, Fuel → Acceleration enrichment), TPS is read every fast callback,
+but the change is still measured over a sliding 50 ms span (TPS now minus TPS exactly 50 ms ago, interpolated).
+That keeps the TPS/TPS table's from/to axes, the threshold and the RPM correction on the same scale as before. The
+lookback keeps the largest 50 ms change per 50 ms bucket, sized so enrichment ends when it would have before.
+
+Unit tests run the same throttle traces through both paths:
+- a 10 → 40% snap: both report a 30% change at 10 → 40%; fast detects it 4 ms after the snap instead of 48 ms; both end
+  enrichment at the same time
+- a 200 ms ramp: both report 12.5% per 50 ms
+- a slow 3%-per-50-ms roll-on: neither crosses the 4% threshold
+
+Turning the switch off restores the 50 ms slow-callback path exactly.
+
+## Knock retard intensity scaling
+
+Stock retard per knock event is aggression % × (timing + 20°), whatever the event's strength. With scaling on, that's
+multiplied by (dB over the knock line ÷ reference), never below 1× and capped:
+
+| Setting | Field | Default (and this preset) |
+|---|---|---|
+| Retard scaling: dB over line for 1x (0 = off) | `knockRetardIntensityRef` | 3.0 dB |
+| Retard scaling: max multiplier | `knockRetardIntensityMax` | 3.0× |
+
+Up to 3 dB over: same pull as before. 6 dB: 2×. 9 dB and up: 3×. The max retard table still caps the total. "Over
+the line" is measured against whichever detector drives retard: the threshold curve, or the adaptive detector's
+margin when "Use for knock retard" is on. In Ignition → Knock sensing → Sense.
+
+## Charge temperature in Alpha-N
+
+Alpha-N computes air density from IAT. FOME's charge temperature estimate blends IAT toward CLT at low airflow
+(heat pickup in the runners and ports). "using charge temperature estimate" (`alphaNUseChargeTemp`, under "Alpha-N
+uses IAT density correction") switches Alpha-N to that estimate.
+
+This preset starts neutral, so fueling is identical to before:
+- all four RPM/TPS coefficients (`tChargeMinRpmMinTps`, `tChargeMinRpmMaxTps`, `tChargeMaxRpmMinTps`,
+  `tChargeMaxRpmMaxTps`) at 1.0, where 1.0 = pure IAT and 0.0 = pure CLT
+- rate limits (`tChargeAirIncrLimit`, `tChargeAirDecrLimit`) at 100 °C/s, effectively off
+
+The MSQ had 0.25/0.25/0.25/0.9 there, unused while Alpha-N read raw IAT. Applied as-is they'd put 75% of the weight on
+CLT at idle and cruise, about 13% leaner at 90 °C CLT / 30 °C IAT. To use the estimate, lower the low-RPM/low-TPS
+coefficients in small steps, watch trims and heat-soak behavior, and correct VE from logs. If IAT fails, the estimate
+falls back toward 0 °C (richer), where raw IAT falls back to 20 °C.
+
 ## The M20 preset
 
 - Engine type `BMW_M20_KURT`. Button: Controller → Popular vehicles → "BMW M20 ITB (Kurt)".
 - Pressing the button resets the whole config to the snapshot built into the firmware. Changes made in TunerStudio
   since that snapshot are lost unless the preset has been regenerated from a newer MSQ.
-- Snapshot in this build: `CurrentTune.msq` saved 2026-10-02, plus the adaptive knock settings above. The closed loop
-  settings aren't in the MSQ, so they come from the firmware defaults (all on).
+- Snapshot in this build: `CurrentTune.msq` saved 2026-10-02, plus the adaptive knock settings and the neutral charge
+  temperature coefficients above. The closed loop, fast enrichment and knock scaling settings aren't in the MSQ, so they
+  come from the firmware defaults (all on).
 - All 1434 constants in the MSQ are reproduced, except `mafDecoding[0]`: -34.5 in the MSQ, but the field is unsigned
   so it stores 0. There's no MAF on this car.
 
@@ -186,6 +241,8 @@ release's committed ini.
 | `firmware/controllers/engine_cycle/knock_controller.txt` | Adaptive log channels |
 | `firmware/integration/fome_config.txt`, `tunerstudio.template.ini` | Adaptive settings and their TunerStudio fields |
 | `firmware/controllers/math/closed_loop_fuel.cpp`, `closed_loop_fuel_cell.cpp` | Delayed target, transient pause, ratio error |
+| `firmware/controllers/algo/accel_enrichment.cpp`, `engine.cpp` | Fast-loop enrichment detection |
+| `firmware/controllers/algo/airmass/alphan_airmass.cpp` | Charge temperature in Alpha-N |
 | `firmware/config/engines/bmw_m20_kurt.cpp` | Applies the preset |
 | `firmware/config/engines/bmw_m20_kurt_*.inc` | Generated tune data per config layout (ECU and unit tests) |
 | `firmware/controllers/flash_main.cpp` | A discarded `MINIMAL_PINS` config lands on the default engine type |

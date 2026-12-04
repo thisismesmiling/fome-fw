@@ -1128,7 +1128,11 @@ tle8888_mode_e tle8888mode;
 	int16_t knockAdaptiveWindowStart;Adaptive knock detector: start of its listening window, in degrees after TDC of the firing cylinder. Knock happens after peak pressure, typically 10-60 deg ATDC.;"deg ATDC", 1, 0, -30, 90, 0
 	uint8_t knockAdaptiveWindowDuration;Adaptive knock detector: length of its listening window. 0 disables the adaptive detector.;"deg", 1, 0, 0, 90, 0
 	uint8_t autoscale knockAdaptiveMargin;Adaptive knock detector: how far above each cylinder's own learned background an event must be to count as knock.;"dB", 0.1, 0, 0, 25, 1
+	uint8_t autoscale knockRetardIntensityRef;Scale knock retard by how far an event is over the knock line: retard is multiplied by (dB over the line / this), never below 1x. 0 disables.;"dB", 0.1, 0, 0, 25, 1
+	uint8_t autoscale knockRetardIntensityMax;Largest multiplier intensity scaling may apply to knock retard.;"x", 0.1, 0, 1, 10, 1
 	uint8_t autoscale knockAdaptiveLearnRate;Adaptive knock detector: how quickly each cylinder's background level follows non-knocking events, as a fraction of the difference per event.;"%", 0.1, 0, 0, 25, 1
+	bit tpsAccelFastSampling;Sample TPS for acceleration enrichment every fast callback, 4 ms, instead of every 50 ms. The change is still measured over 50 ms, so the TPS-TPS table and threshold keep their meaning. Enrichment just starts up to 50 ms sooner.
+	bit alphaNUseChargeTemp;With Alpha-N and Use IAT, use the estimated charge temperature, an IAT and CLT blend from the charge temperature settings, instead of raw IAT. With all charge temperature coefficients at 1.0 the estimate equals IAT.
 	int16_t etbFreq;;"Hz", 1, 0, 0, @@ETB_HW_MAX_FREQUENCY@@, 0
 	pid_s etbWastegatePid;
 

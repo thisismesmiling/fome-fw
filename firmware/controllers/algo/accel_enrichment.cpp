@@ -145,6 +145,7 @@ float TpsAccelEnrichment::getMaxDelta() {
 
 void TpsAccelEnrichment::resetAE() {
 	cb.clear();
+	resetFast();
 	resetFractionValues();
 }
 
@@ -158,6 +159,88 @@ void TpsAccelEnrichment::resetFractionValues() {
 
 void TpsAccelEnrichment::setLength(int length) {
 	cb.setSize(length);
+}
+
+void TpsAccelEnrichment::resetFast() {
+	m_rawHead = m_rawCount = 0;
+	m_bucketHead = m_bucketCount = 0;
+	m_currentValid = false;
+	m_currentElapsedMs = 0;
+}
+
+void TpsAccelEnrichment::updateDeltaState(float from, float to) {
+	tpsFrom = from;
+	tpsTo = to;
+	deltaTps = to - from;
+
+	isAboveAccelThreshold = deltaTps > engineConfiguration->tpsAccelEnrichmentThreshold;
+	isBelowDecelThreshold = deltaTps < -engineConfiguration->tpsDecelEnleanmentThreshold;
+}
+
+static int16_t packTps(float tps) {
+	return static_cast<int16_t>(clampF(-327, tps, 327) * 100);
+}
+
+static float unpackTps(int16_t v) {
+	return v * 0.01f;
+}
+
+void TpsAccelEnrichment::onFastTps(float tps) {
+	m_raw[m_rawHead] = tps;
+	m_rawHead = (m_rawHead + 1) % rawSize;
+	if (m_rawCount < rawSize) {
+		m_rawCount++;
+	}
+
+	// TPS exactly 50 ms ago, interpolated between the two samples either side of it
+	constexpr float samplesBack = spanMs / FAST_CALLBACK_PERIOD_MS;
+	constexpr size_t backLo = static_cast<size_t>(samplesBack);
+	constexpr float frac = samplesBack - backLo;
+
+	tooShort = m_rawCount < backLo + 2;
+	if (tooShort) {
+		updateDeltaState(tps, tps);
+		return;
+	}
+
+	auto sampleBack = [this](size_t n) {
+		size_t newest = (m_rawHead + rawSize - 1) % rawSize;
+		return m_raw[(newest + rawSize - n) % rawSize];
+	};
+
+	float from = sampleBack(backLo) * (1 - frac) + sampleBack(backLo + 1) * frac;
+	Bucket now{packTps(from), packTps(tps)};
+
+	// Largest change in the bucket currently filling
+	if (!m_currentValid || (now.to - now.from) > (m_current.to - m_current.from)) {
+		m_current = now;
+		m_currentValid = true;
+	}
+
+	// Close the bucket every 50 ms
+	m_currentElapsedMs += FAST_CALLBACK_PERIOD_MS;
+	if (m_currentElapsedMs >= spanMs) {
+		m_currentElapsedMs -= spanMs;
+
+		m_buckets[m_bucketHead] = m_current;
+		m_bucketHead = (m_bucketHead + 1) % maxBuckets;
+		if (m_bucketCount < maxBuckets) {
+			m_bucketCount++;
+		}
+		m_currentValid = false;
+	}
+
+	// Largest change over the lookback: the filling bucket plus the most recent closed ones
+	Bucket best = m_currentValid ? m_current : now;
+	size_t closed = std::min(m_bucketCount, m_bucketLength);
+	for (size_t i = 0; i < closed; i++) {
+		const auto& b = m_buckets[(m_bucketHead + maxBuckets - 1 - i) % maxBuckets];
+		if ((b.to - b.from) > (best.to - best.from)) {
+			best = b;
+		}
+	}
+
+	updateDeltaState(unpackTps(best.from), unpackTps(best.to));
 }
 
 void TpsAccelEnrichment::onNewValue(float currentValue) {
@@ -191,6 +274,11 @@ void TpsAccelEnrichment::onConfigurationChange(engine_configuration_s const* /*p
 	}
 
 	setLength(length);
+
+	// Fast path: the slow path's N samples hold a change for N-1 samples after it's first seen. A change stays in the
+	// sliding 50 ms span for one extra bucket, so N-2 closed buckets (plus the filling one) give the same duration.
+	m_bucketLength = std::clamp<int>(length - 2, 0, maxBuckets);
+	resetFast();
 }
 
 void initAccelEnrichment() {

@@ -300,6 +300,16 @@ static void setDefaultEngineNoiseTable() {
 	engineConfiguration->knockAdaptiveMargin = 6;
 	engineConfiguration->knockAdaptiveLearnRate = 5;
 
+	// Retard scales with knock intensity: 1x up to 3 dB over the line, up to 3x
+	engineConfiguration->knockRetardIntensityRef = 3;
+	engineConfiguration->knockRetardIntensityMax = 3;
+
+	// TPS acceleration enrichment sampled every fast callback (same 50 ms delta scale)
+	engineConfiguration->tpsAccelFastSampling = true;
+
+	// Alpha-N with IAT uses the charge temperature estimate
+	engineConfiguration->alphaNUseChargeTemp = true;
+
 	setArrayValues(config->knockBaseNoise, -20);
 }
 

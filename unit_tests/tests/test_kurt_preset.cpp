@@ -107,3 +107,22 @@ TEST(KurtPreset, ClosedLoopImprovementsOn) {
 	EXPECT_EQ(engineConfiguration->stft.startupDelay, 25);
 	EXPECT_NEAR(engineConfiguration->stft.cellCfgs[3].maxAdd, 12, 0.5f);
 }
+
+TEST(KurtPreset, RemainingImprovementsOn) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	loadPreset();
+
+	EXPECT_TRUE(engineConfiguration->tpsAccelFastSampling);
+	EXPECT_NEAR(engineConfiguration->knockRetardIntensityRef, 3, 0.05f);
+	EXPECT_NEAR(engineConfiguration->knockRetardIntensityMax, 3, 0.05f);
+
+	// Charge temperature on, starting neutral: estimate equals IAT, no rate limiting
+	EXPECT_TRUE(engineConfiguration->alphaNUseIat);
+	EXPECT_TRUE(engineConfiguration->alphaNUseChargeTemp);
+	EXPECT_NEAR(engineConfiguration->tChargeMinRpmMinTps, 1, 0.005f);
+	EXPECT_NEAR(engineConfiguration->tChargeMinRpmMaxTps, 1, 0.005f);
+	EXPECT_NEAR(engineConfiguration->tChargeMaxRpmMinTps, 1, 0.005f);
+	EXPECT_NEAR(engineConfiguration->tChargeMaxRpmMaxTps, 1, 0.005f);
+	EXPECT_NEAR(engineConfiguration->tChargeAirIncrLimit, 100, 0.5f);
+	EXPECT_NEAR(engineConfiguration->tChargeAirDecrLimit, 100, 0.5f);
+}

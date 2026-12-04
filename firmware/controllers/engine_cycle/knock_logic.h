@@ -35,6 +35,10 @@ KnockSampleWindows computeKnockSampleWindows(
 		float adaptiveDurationDeg,
 		float maxSpanDeg);
 
+// Knock retard multiplier for an event this many dB over the knock line: 1x up to the reference, then proportional,
+// capped. 1 when scaling is off.
+float getKnockIntensityMultiplier(float excessDb);
+
 // Implemented by the knock sense driver (weak no-op default in knock_controller.cpp)
 void onStartKnockSampling(uint8_t cylinderNumber, const KnockSampleWindows& windows, uint8_t channelIdx);
 

@@ -16,6 +16,9 @@ or
  - 
 
 ### Added
+ - TPS acceleration enrichment samples TPS every fast callback (4 ms). The change is still measured over 50 ms with the same lookback, so tables and thresholds are unchanged; enrichment starts up to 50 ms sooner.
+ - Knock retard scales with knock intensity: 1x up to the reference dB over the knock line, proportional above, capped. Never less than before.
+ - Alpha-N can use the charge temperature estimate instead of raw IAT.
  - Closed loop fuel: compares the wideband against the target from one sensor delay earlier (delay curve vs RPM), pauses correction during and just after throttle transients, and computes the error as a fraction of the target. All three on by default, each with its own setting.
  - Adaptive knock detector: listens in its own crank-angle window after TDC (instead of from the spark), learns each cylinder's background level and flags knock as a margin above it. Logs alongside the threshold-curve detector, and can be selected to drive knock retard. Off by default (window length 0).
 

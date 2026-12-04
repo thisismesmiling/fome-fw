@@ -81,7 +81,9 @@ void Engine::periodicSlowCallback() {
 	updateSlowSensors();
 	checkShutdown();
 
-	module<TpsAccelEnrichment>()->onNewValue(Sensor::getOrZero(SensorType::Tps1));
+	if (!engineConfiguration->tpsAccelFastSampling) {
+		module<TpsAccelEnrichment>()->onNewValue(Sensor::getOrZero(SensorType::Tps1));
+	}
 
 	updateVrPwm();
 
@@ -402,6 +404,11 @@ injection_mode_e getCurrentInjectionMode() {
  */
 void Engine::periodicFastCallback() {
 	ScopePerf pc(PE::EnginePeriodicFastCallback);
+
+	// TPS acceleration detection runs before fuel is computed this tick
+	if (engineConfiguration->tpsAccelFastSampling) {
+		module<TpsAccelEnrichment>()->onFastTps(Sensor::getOrZero(SensorType::Tps1));
+	}
 
 	engineState.periodicFastCallback();
 

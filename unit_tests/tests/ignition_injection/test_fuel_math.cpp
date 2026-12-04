@@ -80,6 +80,8 @@ TEST(AirmassModes, AlphaNUseIat) {
 	EXPECT_NEAR(dut.getAirmass(1200, false).CylinderAirmass, expectedAirmass, EPS4D);
 
 	engineConfiguration->alphaNUseIat = true;
+	// This test checks raw IAT
+	engineConfiguration->alphaNUseChargeTemp = false;
 
 	// Cold we get more airmass
 	float expectedAirmassCold = expectedAirmass * (273.0f + 20) / (273.0f + 0);
@@ -90,6 +92,48 @@ TEST(AirmassModes, AlphaNUseIat) {
 	float expectedAirmassHot = expectedAirmass * (273.0f + 20) / (273.0f + 40);
 	Sensor::setMockValue(SensorType::Iat, 40);
 	EXPECT_NEAR(dut.getAirmass(1200, false).CylinderAirmass, expectedAirmassHot, EPS4D);
+}
+
+TEST(AirmassModes, AlphaNUseChargeTemp) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	engineConfiguration->displacement = 4.0f;
+	engineConfiguration->cylindersCount = 4;
+	engineConfiguration->alphaNUseIat = true;
+	engineConfiguration->alphaNUseChargeTemp = true;
+	engineConfiguration->tChargeMode = TCHARGE_MODE_RPM_TPS;
+	engineConfiguration->tChargeAirIncrLimit = 100;
+	engineConfiguration->tChargeAirDecrLimit = 100;
+
+	StrictMock<MockVp3d> veTable;
+	EXPECT_CALL(veTable, getValue(1200, FloatNear(0.71f, EPS4D))).WillRepeatedly(Return(35.0f));
+	AlphaNAirmass dut(&veTable);
+	Sensor::setMockValue(SensorType::Tps1, 0.71f);
+	Sensor::setMockValue(SensorType::Iat, 30);
+	Sensor::setMockValue(SensorType::Clt, 90);
+
+	mass_t at20 = 1.2047f * 0.35f;
+
+	// All coefficients 1.0: estimate is IAT, identical to raw IAT
+	engineConfiguration->tChargeMinRpmMinTps = 1;
+	engineConfiguration->tChargeMinRpmMaxTps = 1;
+	engineConfiguration->tChargeMaxRpmMinTps = 1;
+	engineConfiguration->tChargeMaxRpmMaxTps = 1;
+	engine->engineState.sd.tChargeK = 0;
+	engine->engineState.updateTChargeK(1200, 0.71f);
+	EXPECT_NEAR(dut.getAirmass(1200, false).CylinderAirmass, at20 * (273.0f + 20) / (273.0f + 30), EPS4D);
+
+	// Half blend: 60 C charge, less air than raw IAT would say
+	engineConfiguration->tChargeMinRpmMinTps = 0.5f;
+	engineConfiguration->tChargeMinRpmMaxTps = 0.5f;
+	engineConfiguration->tChargeMaxRpmMinTps = 0.5f;
+	engineConfiguration->tChargeMaxRpmMaxTps = 0.5f;
+	engine->engineState.sd.tChargeK = 0;
+	engine->engineState.updateTChargeK(1200, 0.71f);
+	EXPECT_NEAR(dut.getAirmass(1200, false).CylinderAirmass, at20 * (273.0f + 20) / (273.0f + 60), EPS4D);
+
+	// Switch off: back to raw IAT
+	engineConfiguration->alphaNUseChargeTemp = false;
+	EXPECT_NEAR(dut.getAirmass(1200, false).CylinderAirmass, at20 * (273.0f + 20) / (273.0f + 30), EPS4D);
 }
 
 TEST(AirmassModes, AlphaNFailedTps) {

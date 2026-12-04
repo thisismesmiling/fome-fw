@@ -7,6 +7,8 @@
 
 #include "pch.h"
 
+#include "closed_loop_fuel.h"
+
 #include "trigger_decoder.h"
 #include "speed_density.h"
 #include "fuel_math.h"
@@ -68,6 +70,8 @@ EngineTestHelper::EngineTestHelper(
 		const std::unordered_map<SensorType, float>& sensorValues)
 	: EngineTestHelperBase(&engine, &persistentConfig.engineConfiguration, &persistentConfig) {
 	efi::clear(persistentConfig);
+	// Closed loop target/TPS histories are file-level state: start every test clean
+	resetClosedLoopHistory();
 
 	Sensor::setMockValue(SensorType::Clt, 70);
 	Sensor::setMockValue(SensorType::Iat, 30);

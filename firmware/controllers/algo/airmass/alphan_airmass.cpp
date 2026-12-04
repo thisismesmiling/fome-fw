@@ -17,6 +17,13 @@ AirmassResult AlphaNAirmass::getAirmass(float rpm, bool postState) {
 	constexpr float standardIat = 20.0f; // std atmosphere temperature
 	float iat = engineConfiguration->alphaNUseIat ? Sensor::get(SensorType::Iat).value_or(standardIat) : standardIat;
 
+	// Optionally the charge temperature estimate (IAT/CLT blend by airflow), computed every fast callback before fuel.
+	// With all charge temperature coefficients at 1.0 it equals IAT.
+	if (engineConfiguration->alphaNUseIat && engineConfiguration->alphaNUseChargeTemp &&
+		engine->engineState.sd.tChargeK > 0) {
+		iat = engine->engineState.sd.tCharge;
+	}
+
 	float iatK = iat + 273;
 
 	// TODO: should this be barometric pressure and/or temperature compensated?

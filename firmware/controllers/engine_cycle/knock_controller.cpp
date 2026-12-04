@@ -40,6 +40,17 @@ int getCylinderKnockBank(uint8_t cylinderNumber) {
 	}
 }
 
+float getKnockIntensityMultiplier(float excessDb) {
+	float reference = engineConfiguration->knockRetardIntensityRef;
+	if (reference <= 0) {
+		return 1;
+	}
+
+	// Never pull less than the unscaled amount; heavy knock pulls proportionally more, up to the configured cap
+	float maxMult = std::max(1.0f, (float)engineConfiguration->knockRetardIntensityMax);
+	return clampF(1, excessDb / reference, maxMult);
+}
+
 KnockSampleWindows computeKnockSampleWindows(
 		float timingBtdc,
 		float oneDegreeUs,
@@ -169,7 +180,12 @@ bool KnockControllerBase::onKnockSenseCompleted(
 	}
 
 	// Until the adaptive detector has learned this cylinder, the threshold curve stays in charge
-	bool retardForKnock = (engineConfiguration->knockUseAdaptiveDetector && adaptiveDecided) ? adaptiveKnock : isKnock;
+	bool useAdaptive = engineConfiguration->knockUseAdaptiveDetector && adaptiveDecided;
+	bool retardForKnock = useAdaptive ? adaptiveKnock : isKnock;
+
+	// How far over the deciding detector's knock line this event was
+	float excessDb =
+			useAdaptive ? (m_adaptiveMargin - engineConfiguration->knockAdaptiveMargin) : (dbv - m_knockThreshold);
 
 	if (retardForKnock) {
 		auto baseTiming = engine->cylinders[cylinderNumber].getIgnitionTimingBtdc();
@@ -179,7 +195,7 @@ bool KnockControllerBase::onKnockSenseCompleted(
 
 		// percent -> ratio = divide by 100
 		auto retardFraction = engineConfiguration->knockRetardAggression * 0.01f;
-		auto retardAmount = distToMinimum * retardFraction;
+		auto retardAmount = distToMinimum * retardFraction * getKnockIntensityMultiplier(excessDb);
 
 		{
 			// Adjust knock retard under lock
