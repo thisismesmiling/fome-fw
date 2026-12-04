@@ -40,10 +40,10 @@ TEST(KurtPreset, Tables) {
 	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
 	loadPreset();
 
-	// VE: [load][rpm], first row is 0% TPS
-	EXPECT_NEAR(config->veTable[0][0], 23.9, 0.05);
-	EXPECT_NEAR(config->veTable[0][1], 17.6, 0.05);
-	EXPECT_NEAR(config->veTable[15][15], 75.0, 0.05);
+	// VE: [load][rpm], first row is 0% TPS. Rebased for charge temperature from the MSQ's 23.9 / 17.6 / 75.0
+	EXPECT_NEAR(config->veTable[0][0], 26.9, 0.05);
+	EXPECT_NEAR(config->veTable[0][1], 20.0, 0.05);
+	EXPECT_NEAR(config->veTable[15][15], 78.3, 0.05);
 	EXPECT_EQ(config->veRpmBins[0], 500);
 	EXPECT_EQ(config->veRpmBins[15], 7000);
 
@@ -116,13 +116,13 @@ TEST(KurtPreset, RemainingImprovementsOn) {
 	EXPECT_NEAR(engineConfiguration->knockRetardIntensityRef, 3, 0.05f);
 	EXPECT_NEAR(engineConfiguration->knockRetardIntensityMax, 3, 0.05f);
 
-	// Charge temperature on, starting neutral: estimate equals IAT, no rate limiting
+	// Charge temperature on with the MSQ's coefficients and rate limits (VE rebased for it)
 	EXPECT_TRUE(engineConfiguration->alphaNUseIat);
 	EXPECT_TRUE(engineConfiguration->alphaNUseChargeTemp);
-	EXPECT_NEAR(engineConfiguration->tChargeMinRpmMinTps, 1, 0.005f);
-	EXPECT_NEAR(engineConfiguration->tChargeMinRpmMaxTps, 1, 0.005f);
-	EXPECT_NEAR(engineConfiguration->tChargeMaxRpmMinTps, 1, 0.005f);
-	EXPECT_NEAR(engineConfiguration->tChargeMaxRpmMaxTps, 1, 0.005f);
-	EXPECT_NEAR(engineConfiguration->tChargeAirIncrLimit, 100, 0.5f);
-	EXPECT_NEAR(engineConfiguration->tChargeAirDecrLimit, 100, 0.5f);
+	EXPECT_NEAR(engineConfiguration->tChargeMinRpmMinTps, 0.25, 0.005f);
+	EXPECT_NEAR(engineConfiguration->tChargeMinRpmMaxTps, 0.25, 0.005f);
+	EXPECT_NEAR(engineConfiguration->tChargeMaxRpmMinTps, 0.25, 0.005f);
+	EXPECT_NEAR(engineConfiguration->tChargeMaxRpmMaxTps, 0.9, 0.005f);
+	EXPECT_NEAR(engineConfiguration->tChargeAirIncrLimit, 1.0, 0.05f);
+	EXPECT_NEAR(engineConfiguration->tChargeAirDecrLimit, 12.5, 0.05f);
 }

@@ -25,7 +25,7 @@ Contents:
 | Closed loop fuel: delayed target, transient pause, ratio error | New | On. Trim stops learning from tip-ins/lifts and from target changes the sensor hasn't seen yet. See below. |
 | TPS acceleration enrichment on the fast loop | New | On. Same table scale and lookback; starts up to 50 ms sooner. |
 | Knock retard scaled by intensity | New | On. Light knock pulls the same as before, heavy knock up to 3x. |
-| Charge temperature in Alpha-N | New | On, but neutral: coefficients at 1.0 make the estimate equal IAT, so fueling is unchanged until they're lowered. |
+| Charge temperature in Alpha-N | New | On, with the MSQ's coefficients and the VE table rebased so fueling at tuned conditions is unchanged. |
 | `BMW_M20_KURT` engine preset | New | The whole tune from `CurrentTune.msq`, built into the firmware. See below. |
 | Default engine type is `BMW_M20_KURT` | This fork only | A blank or discarded config comes up on this tune instead of an empty `MINIMAL_PINS` one. |
 
@@ -183,26 +183,50 @@ margin when "Use for knock retard" is on. In Ignition → Knock sensing → Sens
 ## Charge temperature in Alpha-N
 
 Alpha-N computes air density from IAT. FOME's charge temperature estimate blends IAT toward CLT at low airflow
-(heat pickup in the runners and ports). "using charge temperature estimate" (`alphaNUseChargeTemp`, under "Alpha-N
-uses IAT density correction") switches Alpha-N to that estimate.
+(heat pickup in the runners and ports): charge temp = CLT + k × (IAT − CLT), with k from the four RPM/TPS
+coefficients (1.0 = pure IAT, 0.0 = pure CLT). "using charge temperature estimate" (`alphaNUseChargeTemp`, under
+"Alpha-N uses IAT density correction") switches Alpha-N to it.
 
-This preset starts neutral, so fueling is identical to before:
-- all four RPM/TPS coefficients (`tChargeMinRpmMinTps`, `tChargeMinRpmMaxTps`, `tChargeMaxRpmMinTps`,
-  `tChargeMaxRpmMaxTps`) at 1.0, where 1.0 = pure IAT and 0.0 = pure CLT
-- rate limits (`tChargeAirIncrLimit`, `tChargeAirDecrLimit`) at 100 °C/s, effectively off
+This preset runs it for real:
+- the MSQ's own coefficients: 0.25 / 0.25 / 0.25 / 0.9 (min RPM & min TPS / min RPM & max TPS / max RPM & min TPS /
+  max RPM & max TPS), and its rate limits, 1.0 °C/s up and 12.5 °C/s down
+- the VE table rebased so fueling stays the same at the conditions it was tuned in: every cell multiplied by
+  (273 + charge temp) / (273 + IAT), worked out by `misc/kurt/rebase_ve_for_tcharge.py` from the 2026-09-27 log
 
-The MSQ had 0.25/0.25/0.25/0.9 there, unused while Alpha-N read raw IAT. Applied as-is they'd put 75% of the weight on
-CLT at idle and cruise, about 13% leaner at 90 °C CLT / 30 °C IAT. To use the estimate, lower the low-RPM/low-TPS
-coefficients in small steps, watch trims and heat-soak behavior, and correct VE from logs. If IAT fails, the estimate
-falls back toward 0 °C (richer), where raw IAT falls back to 20 °C.
+How the rebase is done:
+- Cells the log covers (104 of 256: idle, cruise, part throttle): the average factor from the logged IAT/CLT in that
+  cell. From 52% TPS up, the highest factor seen in the cell instead, so high load is never leaner.
+- Cells it doesn't (mostly WOT and high RPM): the cell's own coefficient with the widest CLT–IAT gap in the log
+  (CLT 91.8 °C, IAT 22.3 °C), the most fuel any logged condition would need there.
+- Rounded up to 0.1; no higher-TPS cell left below a lower-TPS one. Every cell went up, by 4.4% to 18.1%.
+
+Replaying the log's 41 warm minutes through old and new fueling:
+
+| TPS | Logged time | New/old fuel, median | Lowest | Highest |
+|---|---|---|---|---|
+| 0–10% | 17.0 min | 1.002 | 0.964 | 1.069 |
+| 10–30% | 18.4 min | 1.000 | 0.978 | 1.066 |
+| 30–52% | 4.0 min | 1.002 | 0.984 | 1.058 |
+| 52–100% | 1.4 min | 1.020 | 1.004 | 1.047 |
+
+Below 52% TPS, fuel now follows the charge temperature: less when CLT and IAT are further apart than that cell's
+average (heat soak), more when they're closer. That's what the feature is for, and closed loop covers it. From 52% up
+it's never leaner. During warm-up (CLT under 60 °C) it runs 1–13% richer than before.
+
+After high-load running, the estimate climbs back towards CLT at the 1.0 °C/s limit, so fueling is a few percent
+rich for up to ~20 s after a pull. If IAT fails, the estimate uses 0 °C for intake air: about 75% of CLT at idle,
+still cooler than normal running, so richer.
+
+To redo the rebase after retuning VE or changing the coefficients: run the script with the current MSQ and a warm
+log, then `regen_preset.sh`.
 
 ## The M20 preset
 
 - Engine type `BMW_M20_KURT`. Button: Controller → Popular vehicles → "BMW M20 ITB (Kurt)".
 - Pressing the button resets the whole config to the snapshot built into the firmware. Changes made in TunerStudio
   since that snapshot are lost unless the preset has been regenerated from a newer MSQ.
-- Snapshot in this build: `CurrentTune.msq` saved 2026-10-02, plus the adaptive knock settings and the neutral charge
-  temperature coefficients above. The closed loop, fast enrichment and knock scaling settings aren't in the MSQ, so they
+- Snapshot in this build: `CurrentTune.msq` saved 2026-10-02, plus the adaptive knock settings above and the VE table
+  rebased for charge temperature (`misc/kurt/ve_rebased_tcharge.txt`). The closed loop, fast enrichment and knock scaling settings aren't in the MSQ, so they
   come from the firmware defaults (all on).
 - All 1434 constants in the MSQ are reproduced, except `mafDecoding[0]`: -34.5 in the MSQ, but the field is unsigned
   so it stores 0. There's no MAF on this car.
@@ -250,3 +274,4 @@ release's committed ini.
 | `unit_tests/tests/test_knock.cpp`, `test_kurt_preset.cpp` | Tests for the above |
 | `misc/kurt/msq_to_preset.py`, `regen_preset.sh`, `verify_preset.py` | Preset generator and checker |
 | `misc/kurt/CurrentTune.msq` | Source tune for the preset |
+| `misc/kurt/rebase_ve_for_tcharge.py`, `ve_rebased_tcharge.txt` | VE rebase for charge temperature, and its output |
