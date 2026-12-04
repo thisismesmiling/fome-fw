@@ -33,9 +33,17 @@ public:
 		m_lambdaSensor = lambdaSensor;
 	}
 
+	// The target lambda to compare the sensor against, and whether the error is a ratio of it
+	void setTarget(float targetLambda, bool ratioError) {
+		m_targetLambda = targetLambda;
+		m_ratioError = ratioError;
+	}
+
 private:
 	const stft_cell_cfg_s* m_config = nullptr;
 	SensorType m_lambdaSensor = SensorType::Invalid;
+	float m_targetLambda = 1;
+	bool m_ratioError = false;
 
 protected:
 	float getLambdaError() const override;

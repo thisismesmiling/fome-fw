@@ -90,3 +90,20 @@ TEST(KurtPreset, DumpForRoundTrip) {
 		fclose(f);
 	}
 }
+
+TEST(KurtPreset, ClosedLoopImprovementsOn) {
+	EngineTestHelper eth(engine_type_e::TEST_ENGINE);
+	loadPreset();
+
+	// Not in the MSQ, so these come from the (enabled) firmware defaults
+	EXPECT_TRUE(engineConfiguration->stftRatioError);
+	EXPECT_TRUE(engineConfiguration->stftCompareDelayedTarget);
+	EXPECT_NEAR(engineConfiguration->stftTransientTpsChange, 4, 0.05f);
+	EXPECT_NEAR(engineConfiguration->stftTransientHold, 0.5f, 0.005f);
+	EXPECT_EQ(config->stftLambdaDelayValues[0], 348);
+
+	// The tune's own closed loop settings are untouched
+	EXPECT_TRUE(engineConfiguration->fuelClosedLoopCorrectionEnabled);
+	EXPECT_EQ(engineConfiguration->stft.startupDelay, 25);
+	EXPECT_NEAR(engineConfiguration->stft.cellCfgs[3].maxAdd, 12, 0.5f);
+}

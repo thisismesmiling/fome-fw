@@ -7,6 +7,7 @@ Contents:
 - [What's different from stock](#whats-different-from-stock)
 - [Flashing a build](#flashing-a-build)
 - [The adaptive knock detector](#the-adaptive-knock-detector)
+- [Closed loop fuel changes](#closed-loop-fuel-changes)
 - [The M20 preset](#the-m20-preset)
 - [Moving to a new FOME release](#moving-to-a-new-fome-release)
 - [Files](#files)
@@ -18,6 +19,7 @@ Contents:
 | DFCO "After cut timing ramp-in time" is honored | Backport (upstream fix, Sep 2026) | None at the current 0.5 s setting: 0.5 s was the value the bug hardcoded. Any other setting now works. |
 | Knock sampling can no longer halt the ECU | Backport (upstream fix, Nov 2026) | Removes a rare race: a spark firing while the knock ADC finished a conversion tripped a ChibiOS assertion and stopped the ECU. |
 | Adaptive knock detector | New | Runs alongside the existing detector. In this preset it only logs (shadow mode). See below. |
+| Closed loop fuel: delayed target, transient pause, ratio error | New | On. Trim stops learning from tip-ins/lifts and from target changes the sensor hasn't seen yet. See below. |
 | `BMW_M20_KURT` engine preset | New | The whole tune from `CurrentTune.msq`, built into the firmware. See below. |
 | Default engine type is `BMW_M20_KURT` | This fork only | A blank or discarded config comes up on this tune instead of an empty `MINIMAL_PINS` one. |
 
@@ -116,12 +118,37 @@ Physical cylinder 4 appears as slot 3 or 6, never slot 4.
 3. Adjust window and margin until real knock separates cleanly from normal running.
 4. Turn on "Use for knock retard".
 
+## Closed loop fuel changes
+
+Stock FOME compares the wideband reading against the target lambda *right now*, and keeps integrating through
+throttle transients. The sensor reads exhaust from fuel injected a transport delay earlier, so a switch from a
+cruise cell to a richer power cell looks like a lean error until the exhaust catches up, and tip-in/lift wall-film
+transients get learned into the steady-state trim. The error is also a plain lambda difference, which
+under-corrects at rich targets (0.05 at a 0.85 target is a 5.9% fueling error, not 5%).
+
+| Change | Setting | Default (and this preset) |
+|---|---|---|
+| Compare against the target from one sensor delay earlier | "Compare against delayed target" (`stftCompareDelayedTarget`) | On |
+| Delay vs RPM | "Lambda sensor delay" curve (`stftLambdaDelayRpmBins` / `stftLambdaDelayValues`) | 800: 348, 1200: 268, 1800: 200, 2500: 160, 3500: 124, 4500: 104, 5500: 96, 7000: 84 ms |
+| Pause when TPS moves more than X within 0.1 s | "Pause on TPS change (in 0.1 s) above" (`stftTransientTpsChange`) | 4.0 % (0 disables) |
+| Keep paused after the transient | "Keep paused after transient for" (`stftTransientHold`) | 0.50 s |
+| Error as a fraction of target | "Error as ratio of target" (`stftRatioError`) | On |
+
+All are in Fuel → Closed loop fuel correction. The delay curve is a starting estimate (about two engine cycles of
+transport plus sensor response); set it from logs: on a warm engine, step the target (or the throttle) and measure
+the time until the wideband responds, at a few RPMs. The pause uses its own TPS check rather than the TPS
+acceleration enrichment flags, so it catches lifts as well as tip-ins regardless of the enrichment thresholds.
+
+Log channels: `Fuel: Trim target used` (the delayed target the trim compared against) and
+`Fuel: Trim paused (transient)`.
+
 ## The M20 preset
 
 - Engine type `BMW_M20_KURT`. Button: Controller → Popular vehicles → "BMW M20 ITB (Kurt)".
 - Pressing the button resets the whole config to the snapshot built into the firmware. Changes made in TunerStudio
   since that snapshot are lost unless the preset has been regenerated from a newer MSQ.
-- Snapshot in this build: `CurrentTune.msq` saved 2026-10-02, plus the adaptive knock settings above.
+- Snapshot in this build: `CurrentTune.msq` saved 2026-10-02, plus the adaptive knock settings above. The closed loop
+  settings aren't in the MSQ, so they come from the firmware defaults (all on).
 - All 1434 constants in the MSQ are reproduced, except `mafDecoding[0]`: -34.5 in the MSQ, but the field is unsigned
   so it stores 0. There's no MAF on this car.
 
@@ -158,6 +185,7 @@ release's committed ini.
 | `firmware/controllers/sensors/impl/software_knock.cpp` | One capture covering both windows; two measurements from it |
 | `firmware/controllers/engine_cycle/knock_controller.txt` | Adaptive log channels |
 | `firmware/integration/fome_config.txt`, `tunerstudio.template.ini` | Adaptive settings and their TunerStudio fields |
+| `firmware/controllers/math/closed_loop_fuel.cpp`, `closed_loop_fuel_cell.cpp` | Delayed target, transient pause, ratio error |
 | `firmware/config/engines/bmw_m20_kurt.cpp` | Applies the preset |
 | `firmware/config/engines/bmw_m20_kurt_*.inc` | Generated tune data per config layout (ECU and unit tests) |
 | `firmware/controllers/flash_main.cpp` | A discarded `MINIMAL_PINS` config lands on the default engine type |

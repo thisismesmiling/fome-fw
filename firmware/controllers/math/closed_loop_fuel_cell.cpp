@@ -51,7 +51,17 @@ float ClosedLoopFuelCellImpl::getLambdaError() const {
 		return 0;
 	}
 
-	return lambda.Value - engine->fuelComputer.targetLambda;
+	// No usable target -> no error
+	if (m_targetLambda <= 0) {
+		return 0;
+	}
+
+	if (m_ratioError) {
+		// Fraction of the target: a 0.05 miss at a 0.85 target is a 5.9% fueling error, not 5%
+		return lambda.Value / m_targetLambda - 1;
+	}
+
+	return lambda.Value - m_targetLambda;
 }
 
 #define MAX_ADJ (0.25f)

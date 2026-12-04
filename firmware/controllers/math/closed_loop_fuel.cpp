@@ -10,6 +10,82 @@ struct FuelingBank {
 
 static FuelingBank banks[STFT_BANK_COUNT];
 
+// Target lambda history at the fast callback rate, so the sensor can be compared against the target
+// that fueled the exhaust it's measuring now. 128 samples at 4 ms covers 512 ms.
+static constexpr size_t targetHistorySize = 128;
+static float targetHistory[targetHistorySize];
+static size_t targetHistoryHead = 0;
+static size_t targetHistoryCount = 0;
+
+// TPS history for transient detection: 0.1 s at the fast callback rate, plus the current sample
+static constexpr size_t tpsHistorySize = 26;
+static float tpsHistory[tpsHistorySize];
+static size_t tpsHistoryHead = 0;
+static size_t tpsHistoryCount = 0;
+
+static Timer lastTransientTimer;
+static bool hadTransient = false;
+
+void resetClosedLoopHistory() {
+	targetHistoryHead = targetHistoryCount = 0;
+	tpsHistoryHead = tpsHistoryCount = 0;
+	hadTransient = false;
+}
+
+static void recordTargetLambda(float target) {
+	targetHistory[targetHistoryHead] = target;
+	targetHistoryHead = (targetHistoryHead + 1) % targetHistorySize;
+	if (targetHistoryCount < targetHistorySize) {
+		targetHistoryCount++;
+	}
+}
+
+float getDelayedTargetLambda(float delayMs) {
+	if (targetHistoryCount == 0) {
+		return engine->fuelComputer.targetLambda;
+	}
+
+	// Samples back from the newest; clamped to what's recorded
+	size_t samplesBack = static_cast<size_t>(std::max(0.0f, delayMs) / FAST_CALLBACK_PERIOD_MS + 0.5f);
+	samplesBack = std::min(samplesBack, targetHistoryCount - 1);
+
+	size_t newest = (targetHistoryHead + targetHistorySize - 1) % targetHistorySize;
+	size_t idx = (newest + targetHistorySize - samplesBack) % targetHistorySize;
+	return targetHistory[idx];
+}
+
+// Returns true if TPS moved more than the configured amount within the last 0.1 s
+static bool recordTpsAndCheckTransient(float tps) {
+	tpsHistory[tpsHistoryHead] = tps;
+	tpsHistoryHead = (tpsHistoryHead + 1) % tpsHistorySize;
+	if (tpsHistoryCount < tpsHistorySize) {
+		tpsHistoryCount++;
+	}
+
+	float threshold = engineConfiguration->stftTransientTpsChange;
+	if (threshold <= 0) {
+		return false;
+	}
+
+	// Compare the newest sample against every sample in the window, catching blips that come back
+	float minTps = tps;
+	float maxTps = tps;
+	for (size_t i = 0; i < tpsHistoryCount; i++) {
+		minTps = std::min(minTps, tpsHistory[i]);
+		maxTps = std::max(maxTps, tpsHistory[i]);
+	}
+
+	return (maxTps - minTps) > threshold;
+}
+
+bool isStftPausedForTransient() {
+	if (engineConfiguration->stftTransientTpsChange <= 0 || !hadTransient) {
+		return false;
+	}
+
+	return !lastTransientTimer.hasElapsedSec(engineConfiguration->stftTransientHold);
+}
+
 static Deadband<25> idleDeadband;
 static Deadband<2> overrunDeadband;
 static Deadband<2> loadDeadband;
@@ -97,6 +173,12 @@ bool shouldUpdateCorrection(SensorType sensor) {
 		return false;
 	}
 
+	// Pause during and just after throttle transients: wall film and transport delay make the reading
+	// there say nothing about steady-state fueling
+	if (isStftPausedForTransient()) {
+		return false;
+	}
+
 	// Pause if some other cut was active recently
 	auto timeSinceFuelCut = engine->module<LimpManager>()->getTimeSinceAnyCut();
 	// TODO: should this duration be configurable?
@@ -108,6 +190,29 @@ bool shouldUpdateCorrection(SensorType sensor) {
 }
 
 ClosedLoopFuelResult fuelClosedLoopCorrection() {
+	// Keep the histories running even while correction is off, so they're full when it starts
+	recordTargetLambda(engine->fuelComputer.targetLambda);
+
+	auto tps = Sensor::get(SensorType::Tps1);
+	if (tps && recordTpsAndCheckTransient(tps.Value)) {
+		lastTransientTimer.reset();
+		hadTransient = true;
+	}
+
+	bool pausedForTransient = isStftPausedForTransient();
+
+	float targetLambda = engine->fuelComputer.targetLambda;
+	if (engineConfiguration->stftCompareDelayedTarget) {
+		float delayMs = interpolate2d(
+				Sensor::getOrZero(SensorType::Rpm), config->stftLambdaDelayRpmBins, config->stftLambdaDelayValues);
+		targetLambda = getDelayedTargetLambda(delayMs);
+	}
+
+#if EFI_TUNER_STUDIO
+	engine->outputChannels.stftPausedTransient = pausedForTransient;
+	engine->outputChannels.stftTargetLambda = targetLambda;
+#endif // EFI_TUNER_STUDIO
+
 	if (!shouldCorrect()) {
 		return {};
 	}
@@ -127,6 +232,7 @@ ClosedLoopFuelResult fuelClosedLoopCorrection() {
 
 		// todo: push configuration at startup
 		cell.configure(&engineConfiguration->stft.cellCfgs[binIdx], sensor);
+		cell.setTarget(targetLambda, engineConfiguration->stftRatioError);
 
 		if (shouldUpdateCorrection(sensor)) {
 			cell.update(engineConfiguration->stft.deadband * 0.01f, engineConfiguration->stftIgnoreErrorMagnitude);

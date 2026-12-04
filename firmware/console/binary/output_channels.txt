@@ -29,6 +29,7 @@ struct_no_prefix output_channels_s
 	bit ignitionFault;Error: Ignition Fault
 	bit isUsbConnected;isUsbConnected\nOriginal reason for this is to check if USB is connected from Lua
 	bit dfcoActive;DFCO: Active
+	bit stftPausedTransient;Fuel: Trim paused (transient)
 
 
 	uint16_t RPMValue;@@GAUGE_NAME_RPM@@;"RPM",1, 0, 0, 8000, 0
@@ -217,6 +218,7 @@ struct_no_prefix output_channels_s
 	uint16_t[EGT_CHANNEL_COUNT iterate] egt;EGT;"deg C", 1, 0, 0, 0, 0
 
 	uint8_t fuelClosedLoopBinIdx;;"", 1, 0, 0, 0, 0
+	uint16_t autoscale stftTargetLambda;Fuel: Trim target used;"",{1/@@PACK_MULT_LAMBDA@@}, 0, 0, 0, 3
 
 	int16_t autoscale accelerationVert;@@GAUGE_NAME_ACCEL_VERT@@;"G",{1/1000}, 0, 0, 0, 0
 	int16_t autoscale gyroYaw;@@GAUGE_NAME_GYRO_YAW@@;"deg/sec",{1/1000}, 0, 0, 0, 0

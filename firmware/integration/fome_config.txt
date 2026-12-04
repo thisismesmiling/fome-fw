@@ -875,7 +875,7 @@ custom idle_mode_e 1 bits, U08, @OFFSET@, [0:0], "Open Loop + Closed Loop", "Ope
 	uint16_t tps2SecondaryMin;;"ADC", 1, 0, 0, 1000, 0
 	uint16_t tps2SecondaryMax;;"ADC", 1, 0, 0, 1000, 0
 
-	bit unused_widebandOnSecondBus
+	bit stftCompareDelayedTarget;Compare measured lambda against the target from when that exhaust was fueled, one sensor delay earlier (see the delay curve), instead of the target right now.
 	bit fuelClosedLoopCorrectionEnabled;Enables lambda sensor closed loop feedback for fuelling.
 	bit useOilPressureSwitch,"Switch","Sensor"
 	bit boardUseTachPullUp,"12v","5v"
@@ -932,7 +932,7 @@ bit useFixedBaroCorrFromMap
 bit useSeparateAdvanceForCranking,"Table","Fixed (auto taper)";In Constant mode, timing is automatically tapered to running as RPM increases.\nIn Table mode, the "Cranking ignition advance" table is used directly.
 bit useAdvanceCorrectionsForCranking;This enables the various ignition corrections during cranking (IAT, CLT, FSIO and PID idle).\nYou probably don't need this.
 bit flexCranking;Enable a second cranking table to use for E100 flex fuel, interpolating between the two based on flex fuel sensor.
-bit unused1200b19
+bit stftRatioError;Compute the closed loop error as measured/target - 1 (a fraction of the target) instead of measured - target. Corrects equally at rich and lean targets.
 bit isBoostControlEnabled
 bit launchSmoothRetard;Interpolates the Ignition Retard from 0 to 100% within the RPM Range
 bit isPhaseSyncRequiredForIgnition;Some engines are OK running semi-random sequential while other engine require phase synchronization
@@ -1014,6 +1014,8 @@ int16_t tps2Max;;"ADC", 1, 0, 0, 1023, 0
 	uint8_t autoscale tpsAccelLookback;How long to look back for TPS-based acceleration enrichment. Increasing this time will trigger enrichment for longer when a throttle position change occurs.;"sec", 0.05, 0, 0, 5, 2
 	uint8_t coastingFuelCutVssLow;Below this speed, disable DFCO. Use this to prevent jerkiness from fuel enable/disable in low gears.;"kph", 1, 0, 0, 255, 0
 	uint8_t coastingFuelCutVssHigh;Above this speed, allow DFCO. Use this to prevent jerkiness from fuel enable/disable in low gears.;"kph", 1, 0, 0, 255, 0
+	uint8_t autoscale stftTransientTpsChange;Pause closed loop correction when TPS moves more than this within 0.1 s. 0 disables.;"%", 0.1, 0, 0, 25, 1
+	uint8_t autoscale stftTransientHold;After a TPS transient, keep closed loop correction paused for this long.;"sec", 0.01, 0, 0, 2.5, 2
 	uint8_t autoscale noFuelTrimAfterDfcoTime;Pause closed loop fueling after deceleration fuel cut occurs. Set this to a little longer than however long is required for normal fueling behavior to resume after fuel cut.;"sec", 0.1, 0, 0, 10, 1
 	uint8_t autoscale ignTestOnTime;Duration of each test pulse;"ms", 0.1, 0, 0, 10, 1
 
@@ -1690,6 +1692,8 @@ uint8_t[FUEL_LEVEL_TABLE_COUNT] fuelLevelValues;;"%", 1, 0, 0, 100, 0
 
 uint8_t[DWELL_CURVE_SIZE] autoscale dwellVoltageCorrVoltBins;;"volts", 0.1, 0, 0, 20, 1
 uint8_t[DWELL_CURVE_SIZE] autoscale dwellVoltageCorrValues;;"multiplier", 0.02, 0, 0, 5, 2
+uint8_t[8] autoscale stftLambdaDelayRpmBins;;"RPM", 50, 0, 0, 12000, 0
+uint8_t[8] autoscale stftLambdaDelayValues;Time from fueling to the lambda sensor reading it: exhaust transport plus sensor response.;"ms", 4, 0, 0, 500, 0
 
 uint16_t[16] autoscale smallPulseAdderBins;;"ms", 0.001, 0, 0, 20, 3
 int16_t[16] autoscale smallPulseAdderValues;;"ms", 0.001, 0, -20, 20, 3

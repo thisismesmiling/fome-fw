@@ -16,3 +16,12 @@ struct ClosedLoopFuelResult {
 ClosedLoopFuelResult fuelClosedLoopCorrection();
 size_t computeStftBin(float rpm, float load, stft_s& cfg);
 bool shouldUpdateCorrection(SensorType sensor);
+
+// Target lambda from delayMs ago (fast callback history), clamped to what has been recorded
+float getDelayedTargetLambda(float delayMs);
+
+// True while closed loop correction is paused after a TPS transient
+bool isStftPausedForTransient();
+
+// Clears the target/TPS histories (tests)
+void resetClosedLoopHistory();

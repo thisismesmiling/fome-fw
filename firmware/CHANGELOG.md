@@ -16,6 +16,7 @@ or
  - 
 
 ### Added
+ - Closed loop fuel: compares the wideband against the target from one sensor delay earlier (delay curve vs RPM), pauses correction during and just after throttle transients, and computes the error as a fraction of the target. All three on by default, each with its own setting.
  - Adaptive knock detector: listens in its own crank-angle window after TDC (instead of from the spark), learns each cylinder's background level and flags knock as a margin above it. Logs alongside the threshold-curve detector, and can be selected to drive knock retard. Off by default (window length 0).
 
 ### Fixed

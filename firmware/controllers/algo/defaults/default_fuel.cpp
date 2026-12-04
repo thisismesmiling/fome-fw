@@ -114,6 +114,21 @@ static void setDefaultStftSettings() {
 		cfg.cellCfgs[i].maxAdd = 5;
 		cfg.cellCfgs[i].maxRemove = -5;
 	}
+
+	// Error as a fraction of target, so rich targets correct as hard as lean ones
+	engineConfiguration->stftRatioError = true;
+
+	// Don't learn from throttle transients: pause on a 4% TPS change within 0.1 s, and for 0.5 s after
+	engineConfiguration->stftTransientTpsChange = 4;
+	engineConfiguration->stftTransientHold = 0.5f;
+
+	// Compare against the target from when the exhaust being measured was fueled.
+	// Starting estimate: roughly two engine cycles of transport plus sensor response.
+	engineConfiguration->stftCompareDelayedTarget = true;
+	static const uint16_t delayRpm[] = {800, 1200, 1800, 2500, 3500, 4500, 5500, 7000};
+	static const uint16_t delayMs[] = {348, 268, 200, 160, 124, 104, 96, 84};
+	copyArray(config->stftLambdaDelayRpmBins, delayRpm);
+	copyArray(config->stftLambdaDelayValues, delayMs);
 }
 
 static const uint8_t tpsTpsTable[TPS_TPS_ACCEL_TABLE][TPS_TPS_ACCEL_TABLE] = {
